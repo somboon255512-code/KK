@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,26 +26,57 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract game project
+      - name: Extract project
         run: unzip -q RangerClassicOffline-Android-Source.zip -d .
 
-      - name: Fix Java Kotlin compatibility
+      - name: Fix Kotlin source and Java target
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("RangerClassicOffline/app/build.gradle")
+
+          root = Path("RangerClassicOffline")
+          p = root / "app/src/main/java/com/example/rangerclassic/MainActivity.kt"
           s = p.read_text()
-          s = s.rsplit("\n}", 1)[0] + """
+
+          old = "        private data class Unit("
+          lines = s.splitlines()
+          unit_line = next((x for x in lines if x.startswith(old)), None)
+
+          if unit_line is None:
+              raise SystemExit("Cannot find Unit declaration")
+
+          declaration = unit_line.strip().replace("Unit(", "RangerUnit(", 1)
+          lines.remove(unit_line)
+          s = "\n".join(lines) + "\n"
+          s = s.replace("Unit(", "RangerUnit(")
+          s = s.replace("List<Unit>", "List<RangerUnit>")
+          s = s.replace("MutableList<Unit>", "MutableList<RangerUnit>")
+          s = s.replace("Unit>", "RangerUnit>")
+          s = s.replace("Unit,", "RangerUnit,")
+          s = s.replace("Unit)", "RangerUnit)")
+          s = s.replace("Unit ", "RangerUnit ")
+          s = s.replace("class MainActivity : Activity() {",
+                        declaration + "\n\nclass MainActivity : Activity() {", 1)
+          p.write_text(s)
+
+          g = root / "app/build.gradle"
+          t = g.read_text()
+          t += """
+          
+          android {
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
-              kotlinOptions {
-                  jvmTarget = '17'
+          }
+          
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              compilerOptions {
+                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
               }
           }
           """
-          p.write_text(s)
+          g.write_text(t)
           PY
 
       - name: Build APK
@@ -55,4 +87,5 @@ jobs:
         with:
           name: RangerClassicOffline-APK
           path: RangerClassicOffline/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           
