@@ -10,7 +10,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,16 +26,32 @@ jobs:
           gradle-version: '8.9'
 
       - name: Extract game project
+        run: unzip -q RangerClassicOffline-Android-Source.zip -d .
+
+      - name: Fix Java Kotlin compatibility
         run: |
-          unzip -q RangerClassicOffline-Android-Source.zip -d .
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("RangerClassicOffline/app/build.gradle")
+          s = p.read_text()
+          s = s.rsplit("\n}", 1)[0] + """
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+          """
+          p.write_text(s)
+          PY
 
       - name: Build APK
-        run: |
-          gradle -p RangerClassicOffline assembleDebug
+        run: gradle -p RangerClassicOffline assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RangerClassicOffline-APK
           path: RangerClassicOffline/app/build/outputs/apk/debug/*.apk
-          
